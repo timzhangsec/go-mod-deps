@@ -99,28 +99,100 @@ make push MSG="Fix subgraph output"   # commit all changes and push
 make clean     # remove __pycache__ and build/
 ```
 
-## Screenshots
+## Example outputs
+
+Generated from `examples/prometheus/go.mod` via `make example` for
+`github.com/prometheus/common@v0.74.0`.
 
 ### Dependency tree
 
-<img src="./images/deps_tree.png" alt="dependency tree" width="60%" height="60%" title="dependency tree">
+```text
+├─ github.com/prometheus/prometheus
+│  └─ dependencies
+│     ├─ github.com/prometheus/common@v0.74.0
+│     └─ github.com/prometheus/exporter-toolkit@v0.21.0
+│
+├─ github.com/prometheus/common@v0.74.0
+│  └─ dependents
+│     ├─ github.com/prometheus/prometheus
+│     └─ github.com/prometheus/exporter-toolkit@v0.21.0
+│
+└─ github.com/prometheus/exporter-toolkit@v0.21.0
+   ├─ dependents
+   │  └─ github.com/prometheus/prometheus
+   │
+   └─ dependencies
+      └─ github.com/prometheus/common@v0.74.0
+```
 
 ### Dependency tree in JSON
 
-<img src="./images/deps_json.png" alt="dependency tree in json" width="70%" height="70%" title="dependency tree in json">
+```json
+{
+    "github.com/prometheus/prometheus": {
+        "dependencies": [
+            "github.com/prometheus/common@v0.74.0",
+            "github.com/prometheus/exporter-toolkit@v0.21.0"
+        ]
+    },
+    "github.com/prometheus/common@v0.74.0": {
+        "dependents": [
+            "github.com/prometheus/prometheus",
+            "github.com/prometheus/exporter-toolkit@v0.21.0"
+        ]
+    },
+    "github.com/prometheus/exporter-toolkit@v0.21.0": {
+        "dependents": [
+            "github.com/prometheus/prometheus"
+        ],
+        "dependencies": [
+            "github.com/prometheus/common@v0.74.0"
+        ]
+    }
+}
+```
 
 ### Dependency tree in DOT
 
-<img src="./images/deps_dot.png" alt="dependency tree in dot" width="100%" height="70%" title="dependency tree in dot">
+```dot
+digraph gomodgraph_subset {
+bgcolor=azure;
+node [shape=box, style=rounded];
+"github.com/prometheus/prometheus" -> "github.com/prometheus/common@v0.74.0";
+"github.com/prometheus/exporter-toolkit@v0.21.0" -> "github.com/prometheus/common@v0.74.0";
+"github.com/prometheus/prometheus" -> "github.com/prometheus/exporter-toolkit@v0.21.0";
+}
+```
 
-### The big picture with all dependencies
+### Subset diagram (`package.svg`)
 
-<img src="./images/deps1.png" alt="big dependency tree" width="100%" height="100%" title="big picture of dependency tree">
+![Prometheus common subset diagram](./images/prometheus_package.svg)
 
-### Subset picture with all paths to a Go package
+### Full dependency graph (`all.svg`)
 
-<img src="./images/deps2.png" alt="sub dependency tree" width="50%" height="50%" title="big picture of sub dependency tree">
+![Prometheus full dependency graph](./images/prometheus_all.svg)
 
 ### CLI help
 
-<img src="./images/deps_help.png" alt="gomoddeps help" width="100%" height="100%" title="gomoddeps help">
+```text
+usage: gomoddeps [-h] [-i INPUTFILE] [-t {txt,json,dot,png,svg}]
+                 [-o OUTPUTFILE] [-v] [--version]
+                 [packagename]
+
+Convert <go mod graph> output to a flat dependency tree, json, dot, png, svg
+file, and find all dependency paths to the input package.
+
+positional arguments:
+  packagename           the package you want to search, it must exists in <go
+                        mod graph> output
+
+options:
+  -h, --help            show this help message and exit
+  -i INPUTFILE, --inputfile INPUTFILE
+                        the file that created by <go mod graph> command
+  -t {txt,json,dot,png,svg}, --type {txt,json,dot,png,svg}
+                        output file type
+  -o OUTPUTFILE, --outputfile OUTPUTFILE
+  -v, --verbose
+  --version             show program's version number and exit
+```
