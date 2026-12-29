@@ -1,4 +1,5 @@
 import argparse
+import contextlib
 import os
 import sys
 from queue import Queue
@@ -32,8 +33,9 @@ def print_graph_flat(graph):
     root_symbol2 = ""
     child_symbol1 = ""
     child_symbol2 = ""
+    last_key = next(reversed(graph), None)
     for x in graph:
-        if x != list(graph)[-1]:
+        if x != last_key:
             root_symbol1 = "├─ "
             root_symbol2 = "│  "
         else:  # Last one
@@ -92,13 +94,6 @@ def bfs(node, graph, dotgraph):
     return vSet
 
 
-# Python program to illustrate the intersection
-# of two lists in most simple way
-def intersection(lst1, lst2):
-    lst3 = [value for value in lst1 if value in lst2]
-    return lst3
-
-
 def create_subgraph(graph, vset):
     subgraph = {}
     for x in graph:
@@ -112,7 +107,7 @@ def create_subgraph(graph, vset):
                 if "dependents" not in subgraph[x]:
                     subgraph[x]["dependents"] = []
                 subgraph[x]["dependents"].append(d)
-        elif "dependencies" in graph[x]:
+        if "dependencies" in graph[x]:
             for d in graph[x]["dependencies"]:
                 if d not in vset:
                     continue
@@ -158,6 +153,7 @@ if __name__ == '__main__':
                     add_to_dotgraph(dotgraph, line)
         else:
             sys.stderr.write(args.inputfile + " doesn't exist!\n")
+            sys.exit(1)
     else:  # read stdin
         for line in sys.stdin:
             # print(line.strip())
@@ -168,87 +164,53 @@ if __name__ == '__main__':
     if args.verbose:
         print("Graph length:", len(gGraph))
 
-    # No package provided
+    # No package provided: use the whole graph. Otherwise: the sub-graph of
+    # every package that (transitively) depends on the requested package.
     if args.packagename is None:
-        if args.type == "json":
-            json_object = json.dumps(gGraph,
-                                     default=lambda o: dict((key, value) for key, value in o.__dict__.items() if value),
-                                     indent=4, allow_nan=False)
-            if args.outputfile is None:
-                print(json_object)
-            else:
-                with open(args.outputfile, 'w') as sys.stdout:
-                    print(json_object)
-        elif args.type == "dot":
-            if args.outputfile is None:
-                print(dotgraph.to_string())
-            else:
-                with open(args.outputfile, 'w') as sys.stdout:
-                    print(dotgraph.to_string())
-        elif args.type == "png":
-            if args.outputfile is None:
-                sys.stderr.write("Please provide the png output file name!\n")
-            else:
-                print("Creating png file ...")
-                dotgraph.write_png(args.outputfile)
-                print("Done!")
-        elif args.type == "svg":
-            if args.outputfile is None:
-                sys.stderr.write("Please provide the svg output file name!\n")
-            else:
-                print("Creating svg file ...")
-                dotgraph.write_svg(args.outputfile)
-                print("Done!")
-        else:
-            if args.outputfile is None:
-                print_graph_flat(gGraph)
-            else:
-                with open(args.outputfile, 'w') as sys.stdout:
-                    print_graph_flat(gGraph)
+        out_graph = gGraph
+        out_dotgraph = dotgraph
     else:
         if args.packagename not in gGraph:
             sys.stderr.write(args.packagename + " doesn't exist!\n")
-        else:
-            dotgraph2 = pydot.Dot('gomodgraph_subset', graph_type='digraph', bgcolor='azure')
-            dotgraph2.set_node_defaults(shape="box", style="rounded")
-            gSet = bfs(args.packagename, gGraph, dotgraph2)
-            subgraph = create_subgraph(gGraph, gSet)
-            if args.verbose:
-                print("Number of nodes that access the input package:", len(gSet))
+            sys.exit(1)
+        out_dotgraph = pydot.Dot('gomodgraph_subset', graph_type='digraph', bgcolor='azure')
+        out_dotgraph.set_node_defaults(shape="box", style="rounded")
+        visited = bfs(args.packagename, gGraph, out_dotgraph)
+        out_graph = create_subgraph(gGraph, visited)
+        if args.verbose:
+            print("Number of nodes that access the input package:", len(visited))
 
-            if args.type == "json":
-                json_object = json.dumps(subgraph,
-                                         default=lambda o: dict(
-                                             (key, value) for key, value in o.__dict__.items() if value),
-                                         indent=4, allow_nan=False)
-                if args.outputfile is None:
-                    print(json_object)
-                else:
-                    with open(args.outputfile, 'w') as sys.stdout:
-                        print(json_object)
-            elif args.type == "dot":
-                if args.outputfile is None:
-                    print(dotgraph2.to_string())
-                else:
-                    with open(args.outputfile, 'w') as sys.stdout:
-                        print(dotgraph2.to_string())
-            elif args.type == "png":
-                if args.outputfile is None:
-                    sys.stderr.write("Please provide the png output file name!\n")
-                else:
-                    print("Creating png file ...")
-                    dotgraph2.write_png(args.outputfile)
-                    print("Done!")
-            elif args.type == "svg":
-                if args.outputfile is None:
-                    sys.stderr.write("Please provide the svg output file name!\n")
-                else:
-                    print("Creating svg file ...")
-                    dotgraph2.write_svg(args.outputfile)
-                    print("Done!")
-            else:
-                if args.outputfile is None:
-                    print_graph_flat(subgraph)
-                else:
-                    with open(args.outputfile, 'w') as sys.stdout:
-                        print_graph_flat(subgraph)
+    if args.type == "json":
+        json_object = json.dumps(out_graph, indent=4, allow_nan=False)
+        if args.outputfile is None:
+            print(json_object)
+        else:
+            with open(args.outputfile, 'w') as f:
+                print(json_object, file=f)
+    elif args.type == "dot":
+        dot_text = out_dotgraph.to_string()
+        if args.outputfile is None:
+            print(dot_text)
+        else:
+            with open(args.outputfile, 'w') as f:
+                print(dot_text, file=f)
+    elif args.type == "png":
+        if args.outputfile is None:
+            sys.stderr.write("Please provide the png output file name!\n")
+            sys.exit(1)
+        print("Creating png file ...")
+        out_dotgraph.write_png(args.outputfile)
+        print("Done!")
+    elif args.type == "svg":
+        if args.outputfile is None:
+            sys.stderr.write("Please provide the svg output file name!\n")
+            sys.exit(1)
+        print("Creating svg file ...")
+        out_dotgraph.write_svg(args.outputfile)
+        print("Done!")
+    else:
+        if args.outputfile is None:
+            print_graph_flat(out_graph)
+        else:
+            with open(args.outputfile, 'w') as f, contextlib.redirect_stdout(f):
+                print_graph_flat(out_graph)
