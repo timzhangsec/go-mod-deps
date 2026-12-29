@@ -1,19 +1,39 @@
 # go-mod-deps
 
-Convert `go mod graph` output into a flat dependency tree, JSON, DOT, PNG,
-or SVG, and optionally narrow the result to the sub-graph of every package
-that (transitively) depends on one given package.
+A small tool to trace every path in `go mod graph` output that leads to one
+package, and render that sub-graph as a text tree, JSON, DOT, PNG, or SVG.
 
-The `go mod graph` output shows the full dependency relationships of a Go
-project, but it is hard to read and hard to feed into downstream pipelines.
-`gomoddeps.py` makes it usable in three ways:
+`go mod graph` prints every declared module-to-module edge, which is hard
+to read when you only care about one package. Given a `module@version`
+from the graph, `gomoddeps.py` extracts the sub-graph of everything that
+(transitively) depends on it — useful when:
 
-- a flat, human-readable dependency tree for quick inspection;
-- JSON for scripts and SBOM / supply-chain pipelines — when a package turns
-  out to be vulnerable or unmaintained, look up its `dependents` to find
-  everything that should be upgraded;
-- DOT/PNG/SVG pictures to see the whole graph, or just the paths leading
-  to one package of interest.
+- checking what a version bump, replacement, or removal of an indirect
+  dependency would affect, beyond the single shortest chain that
+  `go mod why` reports;
+- showing a team all the paths that pull in a package you want to upgrade
+  or drop;
+- quickly filtering `go mod graph` output into a sub-graph JSON/DOT/SVG
+  for ad-hoc script processing.
+
+## Limitations
+
+This tool only reshapes `go mod graph` output; it does not add information
+that is not already there:
+
+- The module graph includes test-only dependencies and versions that
+  minimal version selection may have superseded, so it is **not** a list
+  of the packages actually compiled into a binary. Do not use it as an
+  SBOM or as vulnerability-reachability evidence — it will over-report.
+  For those jobs use `govulncheck` for vulnerabilities and an SBOM
+  generator such as Syft or cyclonedx-gomod (built from the binary or
+  `go list -m all`). For the shortest "why is this package here" chain,
+  use `go mod why -m`.
+- Without a package argument the tool renders the whole graph. That is
+  only human-readable for small graphs; for large projects (the Prometheus
+  example below has 890 modules) use the single-package sub-graph instead.
+- The package argument must match a `module@version` string in the graph
+  exactly.
 
 ## Requirements
 
@@ -39,21 +59,15 @@ required for `-t png` and `-t svg`.
 # Save the graph of a Go project
 go mod graph > graph.txt
 
-# Flat dependency tree (default output)
-python3 gomoddeps.py -i graph.txt
-
-# JSON to stdout, or to a file for downstream pipelines
-go mod graph | python3 gomoddeps.py -t json
-go mod graph | python3 gomoddeps.py -t json -o deps.json
-
-# Only the sub-graph of packages that depend on one package
+# Sub-graph for one package (the main use case): flat tree, JSON, or picture
+python3 gomoddeps.py github.com/foo/bar@v1.2.3 -i graph.txt
 python3 gomoddeps.py github.com/foo/bar@v1.2.3 -i graph.txt -t json -o subset.json
-
-# Pictures
-go mod graph | python3 gomoddeps.py -t dot -o deps.dot
-go mod graph | python3 gomoddeps.py -t png -o deps.png
-go mod graph | python3 gomoddeps.py -t svg -o deps.svg
 python3 gomoddeps.py github.com/foo/bar@v1.2.3 -i graph.txt -t png -o subset.png
+
+# Whole graph (only practical for small graphs; see Limitations)
+python3 gomoddeps.py -i graph.txt
+go mod graph | python3 gomoddeps.py -t json -o deps.json
+go mod graph | python3 gomoddeps.py -t svg -o deps.svg
 ```
 
 | Argument | Description |
@@ -67,8 +81,8 @@ python3 gomoddeps.py github.com/foo/bar@v1.2.3 -i graph.txt -t png -o subset.png
 
 On error — the input file does not exist, the requested package is not in
 the graph, or `png`/`svg` output has no `-o` file — the tool prints a
-message to standard error and exits with a non-zero status, so it is safe
-to use in scripts and CI pipelines.
+message to standard error and exits with a non-zero status, so shell
+scripts can detect the failure.
 
 ## Examples
 
@@ -86,8 +100,10 @@ make example PKG=github.com/foo/bar@v1.2.3 GOMOD=/path/to/go.mod
 It runs `go mod graph` on a copy of `go.mod` and writes to `build/`:
 
 - `graph.txt`: the raw `go mod graph` output
-- `all.dot`, `all.svg`: the whole graph
-- `package.dot`, `package.svg`: only the paths leading to `PKG`
+- `package.dot`, `package.svg`: the sub-graph of paths leading to `PKG`
+  (the useful output at this size)
+- `all.dot`, `all.svg`: the whole graph — generated, but with 890 modules /
+  2,478 edges it is not human-readable
 
 ## Makefile
 
@@ -168,7 +184,10 @@ node [shape=box, style=rounded];
 
 ![Prometheus common subset diagram](./images/prometheus_package.svg)
 
-### Full dependency graph (`all.svg`)
+### Full dependency graph (`all.svg`, for scale only)
+
+Generated from the same Prometheus graph (2,478 edges). At this size the
+full graph is not human-readable — use the single-package sub-graph above.
 
 ![Prometheus full dependency graph](./images/prometheus_all.svg)
 

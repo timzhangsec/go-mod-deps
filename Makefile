@@ -26,7 +26,7 @@ example:
 push:
 	@test -n "$(MSG)" || { echo "Usage: make push MSG='commit subject'"; exit 1; }
 	git add -A
-	git commit -s -m "$(MSG)"
+	git commit -m "$(MSG)"
 	git push
 
 clean:
